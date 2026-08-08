@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Client Wise Production — CDC Process Management</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="cwp-layout">
+    <header class="app-header">
+      <div class="header-content">
+        <div class="header-left">
+          <div class="logo-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+            </svg>
+          </div>
+          <h1 class="cwp-page-title">Client Wise Production</h1>
+        </div>
+        <div class="header-right">
+          <span id="user-info" class="user-info hidden"></span>
+          <a href="index.html" id="link-back-home" class="btn-production-back">Back to app</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="cwp-page-main">
+      <!-- Search toolbar -->
+      <div class="cwp-toolbar">
+        <div class="cwp-search-panel">
+          <form id="cwp-form" class="cwp-form" autocomplete="off">
+            <div class="cwp-form-field">
+              <label for="cwp-start-date">Start Date</label>
+              <div class="cwp-date-input-wrap">
+                <input id="cwp-start-date" type="date" required />
+                <button
+                  type="button"
+                  class="cwp-date-picker-btn"
+                  data-target-input="cwp-start-date"
+                  aria-label="Open start date calendar"
+                  title="Open calendar"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM7 12h5v5H7z"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="cwp-form-field">
+              <label for="cwp-end-date">End Date</label>
+              <div class="cwp-date-input-wrap">
+                <input id="cwp-end-date" type="date" required />
+                <button
+                  type="button"
+                  class="cwp-date-picker-btn"
+                  data-target-input="cwp-end-date"
+                  aria-label="Open end date calendar"
+                  title="Open calendar"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM7 12h5v5H7z"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="cwp-form-field cwp-form-field--client">
+              <label for="cwp-client">Client</label>
+              <select id="cwp-client">
+                <option value="">All Clients</option>
+              </select>
+            </div>
+            <div class="cwp-form-field cwp-form-field--toggle">
+              <label class="visually-hidden" for="cwp-mode-detail">View</label>
+              <div class="cwp-mode-toggle" role="group" aria-label="Table view mode">
+                <button type="button" id="cwp-mode-detail" class="cwp-mode-btn active" data-mode="detail">Detailed</button>
+                <button type="button" id="cwp-mode-summary" class="cwp-mode-btn" data-mode="summary">Summary</button>
+              </div>
+            </div>
+            <div class="cwp-form-field cwp-form-field--btn">
+              <label class="visually-hidden" for="cwp-submit">Fetch</label>
+              <button type="submit" id="cwp-submit" class="btn-cwp-search">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="width:18px;height:18px;flex-shrink:0;">
+                  <path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/>
+                </svg>
+                Fetch
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Status bar -->
+      <div id="cwp-status-bar" class="cwp-status-bar hidden">
+        <span id="cwp-row-count" class="cwp-row-count"></span>
+        <span id="cwp-filter-count" class="cwp-filter-count hidden"></span>
+      </div>
+
+      <!-- Error / info message -->
+      <p id="cwp-message" class="cwp-message hidden" role="alert"></p>
+
+      <!-- Loading state -->
+      <div id="cwp-loading" class="cwp-loading hidden">
+        <div class="spinner"></div>
+        <p>Loading production data…</p>
+      </div>
+
+      <!-- Results table -->
+      <div id="cwp-results-wrap" class="cwp-results-wrap hidden">
+        <div class="cwp-table-container" id="cwp-table-container">
+          <table class="cwp-table" id="cwp-table">
+            <thead id="cwp-thead"></thead>
+            <tbody id="cwp-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Empty state -->
+      <div id="cwp-empty" class="cwp-empty hidden">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+        </svg>
+        <h3>No Data Found</h3>
+        <p>No production records for this client and date range.</p>
+      </div>
+    </main>
+  </div>
+
+  <script src="client-production.js"></script>
+</body>
+</html>

@@ -202,30 +202,22 @@
     elements.voiceNotesModal.classList.remove('hidden');
   }
 
-  // Convert UTC to IST and format
-  function formatDateToIST(dateString) {
-    if (!dateString) return '-';
-    try {
-      const date = new Date(dateString);
-      if (Number.isNaN(date.getTime())) return '-';
-      
-      // Convert to IST (UTC+5:30)
-      const istOffset = 5.5 * 60 * 60 * 1000;
-      const istDate = new Date(date.getTime() + istOffset);
-      
-      // Format as DD-MM-YYYY HH:MM:SS
-      const day = String(istDate.getUTCDate()).padStart(2, '0');
-      const month = String(istDate.getUTCMonth() + 1).padStart(2, '0');
-      const year = istDate.getUTCFullYear();
-      const hours = String(istDate.getUTCHours()).padStart(2, '0');
-      const minutes = String(istDate.getUTCMinutes()).padStart(2, '0');
-      const seconds = String(istDate.getUTCSeconds()).padStart(2, '0');
-      
-      return `${day}-${month}-${year} ${hours}:${minutes}:${seconds}`;
-    } catch (error) {
-      console.error('Error formatting date:', error);
-      return '-';
-    }
+  // Format a stored timestamp as DD-MM-YYYY HH:MM:SS without shifting it.
+  // The API returns IST wall-clock time already, stamped with a trailing "Z"
+  // (e.g. "2025-10-29T08:40:20.443Z" is 08:40 IST, not 08:40 UTC). Parsing it
+  // with `new Date` and applying an offset would add another 5:30, so the
+  // parts are read straight out of the string and the "Z" is ignored.
+  function formatDateToIST(dateString, fallback = '-') {
+    if (!dateString) return fallback;
+
+    const raw = String(dateString).trim();
+    const parts = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (!parts) return raw;
+
+    const [, year, month, day, hours, minutes, seconds] = parts;
+    if (!hours) return `${day}-${month}-${year}`;
+
+    return `${day}-${month}-${year} ${hours}:${minutes}:${seconds || '00'}`;
   }
 
   // Fetch voice notes for a job number
@@ -1858,7 +1850,7 @@
           </div>
           <div class="detail-row">
             <span class="detail-label">Last Updated:</span>
-            <span class="detail-value">${status.LastUpadted || status.LastUpdated || 'N/A'}</span>
+            <span class="detail-value">${formatDateToIST(status.LastUpadted || status.LastUpdated, 'N/A')}</span>
           </div>
         </div>
         <div class="machine-card-actions">
@@ -2142,7 +2134,7 @@
         margin-bottom: 1rem;
       `;
 
-      const date = new Date(recording.createdAt).toLocaleString();
+      const date = formatDateToIST(recording.createdAt, 'N/A');
       const department = recording.department || recording.toDepartment || 'N/A';
 
       instructionCard.innerHTML = `

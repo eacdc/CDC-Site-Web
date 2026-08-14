@@ -118,20 +118,22 @@
     return `${y}-${m}-${day}`;
   }
 
+  // Format a stored timestamp as DD-MM-YYYY HH:MM:SS without shifting it.
+  // The API returns IST wall-clock time already, stamped with a trailing "Z"
+  // (e.g. "2025-10-29T08:40:20.443Z" is 08:40 IST, not 08:40 UTC). Letting
+  // `new Date` interpret that "Z" would add another 5:30, so the parts are
+  // read straight out of the string instead.
   function formatProductionDate(val) {
     if (!val) return '';
-    try {
-      const d = new Date(val);
-      if (isNaN(d.getTime())) return String(val);
-      const y = d.getFullYear();
-      const mo = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const h = String(d.getHours()).padStart(2, '0');
-      const min = String(d.getMinutes()).padStart(2, '0');
-      return `${y}-${mo}-${day} ${h}:${min}`;
-    } catch (e) {
-      return String(val);
-    }
+
+    const raw = String(val).trim();
+    const parts = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (!parts) return raw;
+
+    const [, y, mo, day, h, min, sec] = parts;
+    if (!h) return `${day}-${mo}-${y}`;
+
+    return `${day}-${mo}-${y} ${h}:${min}:${sec || '00'}`;
   }
 
   function escapeHtml(s) {

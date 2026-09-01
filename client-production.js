@@ -15,7 +15,7 @@
       if (apiEnv === 'prod' || apiEnv === 'production') return PROD_API_BASE_URL;
       const hostname = window.location.hostname || '';
       const protocol = window.location.protocol || '';
-      if (hostname === 'localhost' || hostname === '127.0.0.1') return LOCAL_API_BASE_URL;
+      if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || !hostname) return LOCAL_API_BASE_URL;
       if (protocol === 'file:') return LOCAL_API_BASE_URL;
     } catch (e) {}
     return PROD_API_BASE_URL;
@@ -92,6 +92,7 @@
   const statusBar = document.getElementById('cwp-status-bar');
   const rowCountEl = document.getElementById('cwp-row-count');
   const filterCountEl = document.getElementById('cwp-filter-count');
+  const exportBtn = document.getElementById('cwp-export-btn');
   const datePickerButtons = document.querySelectorAll('.cwp-date-picker-btn');
 
   // ── Init ─────────────────────────────────────────────────────────────────
@@ -148,22 +149,29 @@
     return `${y}-${m}-${day}`;
   }
 
-  // Format a stored timestamp as DD-MM-YYYY HH:MM:SS without shifting it.
-  // The API returns IST wall-clock time already, stamped with a trailing "Z"
-  // (e.g. "2025-10-29T08:40:20.443Z" is 08:40 IST, not 08:40 UTC). Letting
-  // `new Date` interpret that "Z" would add another 5:30, so the parts are
-  // read straight out of the string instead.
+  // SQL Server sends this value as an IST wall-clock datetime. It must be
+  // displayed exactly as received — never re-interpreted through the
+  // browser's local timezone (which would shift it).
   function formatDateTime(val) {
     if (!val) return '';
-
-    const raw = String(val).trim();
-    const parts = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
-    if (!parts) return raw;
-
-    const [, y, mo, day, h, min, sec] = parts;
-    if (!h) return `${day}-${mo}-${y}`;
-
-    return `${day}-${mo}-${y} ${h}:${min}:${sec || '00'}`;
+    const str = String(val).trim();
+    // Fast path: raw "YYYY-MM-DD HH:mm[:ss]" or ISO "YYYY-MM-DDTHH:mm[:ss]" text — no timezone math at all.
+    const m = str.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
+    // Fallback for Date-like values: use UTC getters so the original wall-clock
+    // numbers are preserved regardless of the browser's timezone.
+    try {
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return str;
+      const y = d.getUTCFullYear();
+      const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(d.getUTCDate()).padStart(2, '0');
+      const h = String(d.getUTCHours()).padStart(2, '0');
+      const min = String(d.getUTCMinutes()).padStart(2, '0');
+      return `${y}-${mo}-${day} ${h}:${min}`;
+    } catch (e) {
+      return str;
+    }
   }
 
   function escapeHtml(s) {
@@ -307,6 +315,42 @@
     }
 
     if (filterCountEl) filterCountEl.classList.add('hidden');
+  }
+
+  // ── Export to Excel ──────────────────────────────────────────────────────
+
+  function exportToExcel() {
+    if (typeof XLSX === 'undefined') {
+      showMessage('Excel export library failed to load. Check your internet connection and try again.', true);
+      return;
+    }
+    if (!allRows.length || !tbody) return;
+
+    const cols = activeCols();
+    const trs = tbody.querySelectorAll('tr');
+    const rowsToExport = allRows.filter((_, i) => !(trs[i] && trs[i].classList.contains('cwp-row-hidden')));
+    if (!rowsToExport.length) return;
+
+    const headers = cols.map((c) => c.label);
+    const data = rowsToExport.map((row) =>
+      cols.map((c) => {
+        const val = cellValue(row, c.key);
+        if (isDateCol(c.key)) return formatDateTime(val);
+        if (c.key === 'AchievementPct' && val !== '' && val != null) return Number(val);
+        return val != null ? val : '';
+      })
+    );
+
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...data]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, currentMode === 'summary' ? 'Client Summary' : 'Client Production');
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const prefix = currentMode === 'summary' ? 'Client_Production_Summary' : 'Client_Production_Detail';
+    XLSX.writeFile(wb, `${prefix}_${stamp}.xlsx`);
+  }
+
+  if (exportBtn) {
+    exportBtn.addEventListener('click', exportToExcel);
   }
 
   // ── API calls ─────────────────────────────────────────────────────────────

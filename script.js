@@ -55,6 +55,7 @@
     uniqueJobNumbers: [], // Store unique job numbers for voice notes
     displayedProcessCount: 10,
     qrScanner: null,
+    processActionInFlight: false, // Blocks a second start/complete/cancel while one is still running
     currentScreen: 'login', // Track current screen for history management
     instructionsSearchTimeout: null, // For debouncing job number search
   };
@@ -1558,10 +1559,27 @@
     return match ? match[1] : (text || 'The operation could not be completed.');
   }
 
+  // Guards against a second start/complete/cancel being sent while one is still
+  // running. A start can take a couple of minutes (the procedure sums up every
+  // paper issue for the component first), and the "machine already active"
+  // check inside it does not hold a lock for that whole time — so a second
+  // press, or the same job started from another browser tab, can slip past it
+  // and create a duplicate production entry that leaves the machine stuck.
+  function beginProcessAction() {
+    if (state.processActionInFlight) {
+      alert('A request is already running.\n\nPlease wait for it to finish — pressing again can start the same job twice and lock up the machine.');
+      return false;
+    }
+    state.processActionInFlight = true;
+    return true;
+  }
+
   // Process Actions
   async function startProcess(process) {
+    if (!beginProcessAction()) return;
+
     showLoading();
-    
+
     try {
       // Handle both camelCase and PascalCase
       const machineId = state.selectedMachine.MachineID || state.selectedMachine.machineId;
@@ -1620,13 +1638,16 @@
     } catch (error) {
       alert('Error: ' + error.message);
     } finally {
+      state.processActionInFlight = false;
       hideLoading();
     }
   }
 
   async function completeProcess(process, productionQty, wastageQty) {
+    if (!beginProcessAction()) return;
+
     showLoading();
-    
+
     try {
       // Get ProductionID from running processes or from process data
       const processKey = getProcessKey(process);
@@ -1684,6 +1705,7 @@
     } catch (error) {
       alert('Error: ' + error.message);
     } finally {
+      state.processActionInFlight = false;
       hideLoading();
     }
   }
@@ -1692,9 +1714,11 @@
     if (!confirm('Are you sure you want to cancel this process?')) {
       return;
     }
-    
+
+    if (!beginProcessAction()) return;
+
     showLoading();
-    
+
     try {
       // Get ProductionID from running processes or from process data
       const processKey = getProcessKey(process);
@@ -1750,6 +1774,7 @@
     } catch (error) {
       alert('Error: ' + error.message);
     } finally {
+      state.processActionInFlight = false;
       hideLoading();
     }
   }

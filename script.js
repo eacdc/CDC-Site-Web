@@ -1498,9 +1498,17 @@
     // the overlay spinning for far longer than the operation itself can run.
     const deadline = Date.now() + 210000;
 
+    // A single 404 is not proof the job is gone: during a deploy Render runs
+    // the old and new instances side by side, and if the API is scaled past
+    // one instance a poll can simply land on a machine that never held this
+    // job. Give it a few tries before concluding the job is really lost.
+    const maxMissingInARow = 3;
+    let missingInARow = 0;
+
     for (let attempt = 0; attempt < maxAttempts && Date.now() < deadline; attempt++) {
       try {
         const response = await apiRequest(`jobs/${jobId}/status`, { timeoutMs: 20000 });
+        missingInARow = 0;
 
         if (response.status && response.job) {
           const job = response.job;
@@ -1533,10 +1541,13 @@
         // production entries and gets locked. Stop straight away and say what
         // is actually known.
         if (error.status === 404) {
-          throw new Error(
-            'Lost contact with the server while this was running.\n\n'
-            + 'It may or may not have gone through. Check "Running Machines" on the dashboard '
-            + 'before trying again — do not simply start it a second time.');
+          missingInARow++;
+          if (missingInARow >= maxMissingInARow) {
+            throw new Error(
+              'Lost contact with the server while this was running.\n\n'
+              + 'It may or may not have gone through. Check "Running Machines" on the dashboard '
+              + 'before trying again — do not simply start it a second time.');
+          }
         }
 
         console.error('Polling error:', error);

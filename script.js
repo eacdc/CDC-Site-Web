@@ -874,14 +874,17 @@
   }
 
   async function apiRequest(endpoint, options = {}) {
+    // timeoutMs is ours, not fetch's — keep it out of the request config.
+    const { timeoutMs = 180000, ...fetchOptions } = options;
     const url = `${API_BASE_URL}/${endpoint}`;
-    
-    // Create abort controller for timeout (3 minutes for process operations)
+
+    // Create abort controller for timeout (3 minutes by default, for the
+    // process operations; short polls pass their own so they fail fast).
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 180000); // 3 minutes timeout
-    
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
     const config = {
-      ...options,
+      ...fetchOptions,
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
@@ -897,9 +900,13 @@
       const data = await response.json();
       
       if (!response.ok) {
-        throw new Error(data.error || `Request failed with status ${response.status}`);
+        // Carry the HTTP status so callers can tell a "this is gone" answer
+        // apart from a transient failure worth retrying.
+        const httpError = new Error(data.error || `Request failed with status ${response.status}`);
+        httpError.status = response.status;
+        throw httpError;
       }
-      
+
       return data;
     } catch (error) {
       clearTimeout(timeoutId);
@@ -1485,11 +1492,24 @@
 
   // Helper function to poll job status
   async function pollJobStatus(jobId, maxAttempts = 60) {
-    // Poll every 3 seconds for up to 3 minutes
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    // Poll every 3 seconds for up to 3 minutes. The deadline is what actually
+    // bounds the wait: a poll that hangs (API asleep, network stalled) used to
+    // be allowed the full 3-minute request timeout, so 60 of them could keep
+    // the overlay spinning for far longer than the operation itself can run.
+    const deadline = Date.now() + 210000;
+
+    // A single 404 is not proof the job is gone: during a deploy Render runs
+    // the old and new instances side by side, and if the API is scaled past
+    // one instance a poll can simply land on a machine that never held this
+    // job. Give it a few tries before concluding the job is really lost.
+    const maxMissingInARow = 3;
+    let missingInARow = 0;
+
+    for (let attempt = 0; attempt < maxAttempts && Date.now() < deadline; attempt++) {
       try {
-        const response = await apiRequest(`jobs/${jobId}/status`);
-        
+        const response = await apiRequest(`jobs/${jobId}/status`, { timeoutMs: 20000 });
+        missingInARow = 0;
+
         if (response.status && response.job) {
           const job = response.job;
           
@@ -1514,12 +1534,31 @@
         await new Promise(resolve => setTimeout(resolve, 3000));
         
       } catch (error) {
+        // The API keeps its job list in memory, so a restart or redeploy loses
+        // it and every later poll answers 404. Retrying that just spins the
+        // overlay until the loop gives up, and the old wording then told the
+        // operator to try again — which is how a machine ends up with two
+        // production entries and gets locked. Stop straight away and say what
+        // is actually known.
+        if (error.status === 404) {
+          missingInARow++;
+          if (missingInARow >= maxMissingInARow) {
+            throw new Error(
+              'Lost contact with the server while this was running.\n\n'
+              + 'It may or may not have gone through. Check "Running Machines" on the dashboard '
+              + 'before trying again — do not simply start it a second time.');
+          }
+        }
+
         console.error('Polling error:', error);
         await new Promise(resolve => setTimeout(resolve, 3000));
       }
     }
-    
-    throw new Error('Job timeout - Operation took longer than expected. Please try again.');
+
+    throw new Error(
+      'This is taking longer than expected, so the app has stopped waiting.\n\n'
+      + 'The job may still have gone through. Check "Running Machines" on the dashboard '
+      + 'before trying again — do not simply start it a second time.');
   }
 
   // The start/complete/cancel procedures report a problem by returning a single

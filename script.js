@@ -55,6 +55,7 @@
     uniqueJobNumbers: [], // Store unique job numbers for voice notes
     displayedProcessCount: 10,
     qrScanner: null,
+    processActionInFlight: false, // Blocks a second start/complete/cancel while one is still running
     currentScreen: 'login', // Track current screen for history management
     instructionsSearchTimeout: null, // For debouncing job number search
   };
@@ -1170,7 +1171,16 @@
         
         showProcessList();
       } else {
-        throw new Error(data.error || 'Failed to fetch processes');
+        // The API answers with a bare `status: false` when the search found
+        // nothing, so spell out what "nothing" means instead of showing a
+        // generic failure that reads like the server is down.
+        const machineName = state.selectedMachine.MachineName
+          || state.selectedMachine.machineName
+          || 'the selected machine';
+
+        throw new Error(data.error
+          || `No process found for job card "${jobCardNo}" on ${machineName}.\n\n`
+             + `Check that the correct machine is selected — a job card only shows the processes that this machine can run, and only while they are still waiting or running.`);
       }
     } catch (error) {
       alert(error.message);
@@ -1512,10 +1522,64 @@
     throw new Error('Job timeout - Operation took longer than expected. Please try again.');
   }
 
+  // The start/complete/cancel procedures report a problem by returning a single
+  // "Status" column holding a developer-facing string such as
+  // "Fail: Machine already has an active status". The backend forwards that text
+  // verbatim, so translate the known ones into something an operator can act on.
+  function describeProcedureStatus(statusValue) {
+    const text = String(statusValue ?? '').trim().replace(/^Fail:\s*/i, '');
+    const key = text.toLowerCase();
+
+    const messages = [
+      ['machine already has an active status',
+        'This machine still has an unfinished job on it.\n\nOpen "Running Machines" on the dashboard, finish or cancel that job, then start this one.'],
+      ['paper not issued',
+        'Paper has not been issued for this component yet.\n\nIssue the paper first, then start the process.'],
+      ['only the user who started this production can end it',
+        'Only the person who started this job can finish it.\n\nAsk them to log in and complete it.'],
+      ['only the user who started this production can cancel it',
+        'Only the person who started this job can cancel it.\n\nAsk them to log in and cancel it.'],
+      ['no running production found',
+        'This job is no longer running.\n\nSearch for the job card again to see its current status.'],
+      ['production is not in running status',
+        'This job is no longer running.\n\nSearch for the job card again to see its current status.'],
+      ['cannot cancel, quantities already posted',
+        'Quantities have already been recorded against this job, so it cannot be cancelled.\n\nComplete it instead, or ask accounts for a reversal.'],
+      ['schedule quantity not found',
+        'No schedule quantity is set for this process, so it cannot be completed.\n\nAsk planning to release the schedule.'],
+      ['exceeds 110% of schedule quantity',
+        'The total would go above 110% of the scheduled quantity.\n\nCheck the quantity you entered.'],
+      ['invalid jobbookingjobcardcontentsid',
+        'This job card component was not found.\n\nSearch for the job card again.'],
+      ['invalid productionid',
+        'This production entry was not found.\n\nSearch for the job card again.'],
+    ];
+
+    const match = messages.find(entry => key.includes(entry[0]));
+    return match ? match[1] : (text || 'The operation could not be completed.');
+  }
+
+  // Guards against a second start/complete/cancel being sent while one is still
+  // running. A start can take a couple of minutes (the procedure sums up every
+  // paper issue for the component first), and the "machine already active"
+  // check inside it does not hold a lock for that whole time — so a second
+  // press, or the same job started from another browser tab, can slip past it
+  // and create a duplicate production entry that leaves the machine stuck.
+  function beginProcessAction() {
+    if (state.processActionInFlight) {
+      alert('A request is already running.\n\nPlease wait for it to finish — pressing again can start the same job twice and lock up the machine.');
+      return false;
+    }
+    state.processActionInFlight = true;
+    return true;
+  }
+
   // Process Actions
   async function startProcess(process) {
+    if (!beginProcessAction()) return;
+
     showLoading();
-    
+
     try {
       // Handle both camelCase and PascalCase
       const machineId = state.selectedMachine.MachineID || state.selectedMachine.machineId;
@@ -1546,7 +1610,7 @@
       
       if (job.status === 'completed') {
         if (job.statusWarning) {
-          alert(`Status Warning: ${job.statusWarning.message}\nStatus: ${job.statusWarning.statusValue}`);
+          alert(describeProcedureStatus(job.statusWarning.statusValue));
         } else {
           // Extract ProductionID from the job result
           const productionId = job.productionId;
@@ -1574,13 +1638,16 @@
     } catch (error) {
       alert('Error: ' + error.message);
     } finally {
+      state.processActionInFlight = false;
       hideLoading();
     }
   }
 
   async function completeProcess(process, productionQty, wastageQty) {
+    if (!beginProcessAction()) return;
+
     showLoading();
-    
+
     try {
       // Get ProductionID from running processes or from process data
       const processKey = getProcessKey(process);
@@ -1621,7 +1688,7 @@
       
       if (job.status === 'completed') {
         if (job.statusWarning) {
-          alert(`Status Warning: ${job.statusWarning.message}\nStatus: ${job.statusWarning.statusValue}`);
+          alert(describeProcedureStatus(job.statusWarning.statusValue));
         } else {
           // Remove from running processes
           const processKey = getProcessKey(process);
@@ -1638,6 +1705,7 @@
     } catch (error) {
       alert('Error: ' + error.message);
     } finally {
+      state.processActionInFlight = false;
       hideLoading();
     }
   }
@@ -1646,9 +1714,11 @@
     if (!confirm('Are you sure you want to cancel this process?')) {
       return;
     }
-    
+
+    if (!beginProcessAction()) return;
+
     showLoading();
-    
+
     try {
       // Get ProductionID from running processes or from process data
       const processKey = getProcessKey(process);
@@ -1687,7 +1757,7 @@
       
       if (job.status === 'completed') {
         if (job.statusWarning) {
-          alert(`Status Warning: ${job.statusWarning.message}\nStatus: ${job.statusWarning.statusValue}`);
+          alert(describeProcedureStatus(job.statusWarning.statusValue));
         } else {
           // Remove from running processes
           const processKey = getProcessKey(process);
@@ -1704,6 +1774,7 @@
     } catch (error) {
       alert('Error: ' + error.message);
     } finally {
+      state.processActionInFlight = false;
       hideLoading();
     }
   }

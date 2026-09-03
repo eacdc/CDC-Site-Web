@@ -25,6 +25,20 @@
 
   /** Visible columns only (IDs used for reverse are not shown). */
   const DISPLAY_COLS = [
+    'ProductionDate',
+    'UserName',
+    'FormNo',
+    'ProcessName',
+    'ClientName',
+    'JobName',
+    'ScheduledQty',
+    'ProductionQty',
+    'Status',
+    'MachineName',
+  ];
+
+  const EXPORT_HEADERS = [
+    'Production Date',
     'UserName',
     'FormNo',
     'ProcessName',
@@ -37,6 +51,7 @@
   ];
 
   let lastSearchText = '';
+  let lastRows = [];
 
   function getSession() {
     try {
@@ -58,6 +73,31 @@
     return match != null ? row[match] : '';
   }
 
+  // SQL Server sends this value as an IST wall-clock datetime. It must be
+  // displayed exactly as received — never re-interpreted through the
+  // browser's local timezone (which would shift it).
+  function formatProductionDate(val) {
+    if (!val) return '';
+    const str = String(val).trim();
+    // Fast path: raw "YYYY-MM-DD HH:mm[:ss]" or ISO "YYYY-MM-DDTHH:mm[:ss]" text — no timezone math at all.
+    const m = str.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
+    // Fallback for Date-like values: use UTC getters so the original wall-clock
+    // numbers are preserved regardless of the browser's timezone.
+    try {
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return str;
+      const y = d.getUTCFullYear();
+      const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(d.getUTCDate()).padStart(2, '0');
+      const h = String(d.getUTCHours()).padStart(2, '0');
+      const min = String(d.getUTCMinutes()).padStart(2, '0');
+      return `${y}-${mo}-${day} ${h}:${min}`;
+    } catch (e) {
+      return str;
+    }
+  }
+
   function escapeHtml(s) {
     if (s == null) return '';
     const str = String(s);
@@ -77,6 +117,8 @@
   const emptyEl = document.getElementById('production-empty');
   const userInfo = document.getElementById('user-info');
   const linkBack = document.getElementById('link-back-home');
+  const toolbarBar = document.getElementById('production-toolbar-bar');
+  const exportBtn = document.getElementById('production-export-btn');
 
   const session = getSession();
   if (!session || !session.database) {
@@ -158,11 +200,14 @@
 
   function renderRows(rows) {
     if (!tbody) return;
+    lastRows = rows;
     tbody.innerHTML = rows
       .map((row) => {
-        const tds = DISPLAY_COLS.map(
-          (col) => `<td title="${escapeHtml(cellValue(row, col))}">${escapeHtml(cellValue(row, col))}</td>`
-        ).join('');
+        const tds = DISPLAY_COLS.map((col) => {
+          const raw = cellValue(row, col);
+          const display = col === 'ProductionDate' ? formatProductionDate(raw) : raw;
+          return `<td title="${escapeHtml(display)}">${escapeHtml(display)}</td>`;
+        }).join('');
         const prodId = cellValue(row, 'ProductionID');
         const pid = prodId !== '' && prodId != null ? String(prodId).trim() : '';
         const disabled = !pid || Number.isNaN(Number(pid));
@@ -176,7 +221,31 @@
     const hasRows = rows.length > 0;
     resultsWrap.classList.toggle('hidden', !hasRows);
     emptyEl.classList.toggle('hidden', hasRows);
+    toolbarBar && toolbarBar.classList.toggle('hidden', !hasRows);
     showMessage('', false);
+  }
+
+  function exportToExcel() {
+    if (typeof XLSX === 'undefined') {
+      showMessage('Excel export library failed to load. Check your internet connection and try again.', true);
+      return;
+    }
+    if (!lastRows.length) return;
+    const data = lastRows.map((row) =>
+      DISPLAY_COLS.map((col) => {
+        const raw = cellValue(row, col);
+        return col === 'ProductionDate' ? formatProductionDate(raw) : raw != null ? raw : '';
+      })
+    );
+    const ws = XLSX.utils.aoa_to_sheet([EXPORT_HEADERS, ...data]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'View Production');
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    XLSX.writeFile(wb, `View_Production_${stamp}.xlsx`);
+  }
+
+  if (exportBtn) {
+    exportBtn.addEventListener('click', exportToExcel);
   }
 
   form.addEventListener('submit', async (e) => {
@@ -191,6 +260,7 @@
     showMessage('Searching…', false);
     resultsWrap.classList.add('hidden');
     emptyEl.classList.add('hidden');
+    toolbarBar && toolbarBar.classList.add('hidden');
     tbody.innerHTML = '';
 
     try {

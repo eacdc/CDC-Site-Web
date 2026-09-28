@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Job Info — CDC Process Management</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    /* Page-specific bits. Everything else reuses the shared production-* styles. */
+    .job-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .job-summary-card {
+      flex: 1 1 140px;
+      min-width: 140px;
+      padding: 0.75rem 1rem;
+      border-radius: 0.6rem;
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .job-summary-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      opacity: 0.7;
+      margin-bottom: 0.3rem;
+    }
+    .job-summary-value { font-size: 1.4rem; font-weight: 700; }
+    .job-summary-card.good .job-summary-value { color: #22c55e; }
+    .job-summary-card.bad .job-summary-value { color: #f87171; }
+
+    .job-badge {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .job-badge.yes { background: rgba(34, 197, 94, 0.15); color: #4ade80; }
+    .job-badge.no  { background: rgba(248, 113, 113, 0.15); color: #f87171; }
+    .job-badge.neutral { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; }
+
+    tr.job-row-hidden > td { background: rgba(248, 113, 113, 0.06); }
+    .job-reason { font-size: 0.8rem; opacity: 0.9; }
+    .job-machines { font-size: 0.82rem; max-width: 22rem; }
+    .job-legend {
+      font-size: 0.82rem;
+      opacity: 0.75;
+      margin: 0 0 0.75rem;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="production-layout">
+    <header class="app-header">
+      <div class="header-content">
+        <div class="header-left">
+          <div class="logo-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/>
+            </svg>
+          </div>
+          <h1 class="production-page-title">Job Info</h1>
+        </div>
+        <div class="header-right">
+          <span id="user-info" class="user-info hidden"></span>
+          <a href="index.html" id="link-back-home" class="btn-production-back">Back to app</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="production-page-main">
+      <div class="production-page-toolbar">
+        <div class="production-search-panel">
+          <form id="job-info-form" class="production-search-form" action="#" method="get">
+            <div>
+              <label for="job-info-input">Job number or job card content no.</label>
+              <input
+                id="job-info-input"
+                name="jobNumber"
+                type="text"
+                autocomplete="off"
+                placeholder="e.g. 6749 — min. 3 characters"
+                minlength="3"
+                maxlength="100"
+                required
+              />
+            </div>
+            <div>
+              <label class="visually-hidden" for="job-info-submit">Search</label>
+              <button type="submit" id="job-info-submit" class="btn-search-production">Search</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <p id="job-info-message" class="production-error hidden" role="alert"></p>
+
+      <div id="job-info-summary" class="job-summary hidden"></div>
+
+      <p id="job-info-legend" class="job-legend hidden">
+        <strong>Shows in app</strong> means the process appears on a machine's job-card search.
+        It needs all three: status <em>In Queue / Part Complete / Running</em>, <em>not</em> an
+        online process, and not deleted. When it is <strong>No</strong>, the Reason column says
+        which one failed.
+      </p>
+
+      <div id="job-info-results-wrap" class="production-results-wrap hidden">
+        <div class="production-results-scroll">
+          <table class="production-results-table" id="job-info-table">
+            <thead>
+              <tr>
+                <th>Component</th>
+                <th>Form No</th>
+                <th>Process</th>
+                <th>Status</th>
+                <th>Schedule</th>
+                <th>Produced</th>
+                <th>Online process</th>
+                <th>Shows in app</th>
+                <th>Reason</th>
+                <th>Machines that can run it</th>
+              </tr>
+            </thead>
+            <tbody id="job-info-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="job-info-empty" class="production-empty hidden">
+        No job card found for that number. Check the number and try again.
+      </div>
+    </main>
+  </div>
+  <script src="job-info.js"></script>
+</body>
+</html>

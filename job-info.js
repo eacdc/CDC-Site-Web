@@ -47,6 +47,13 @@
       .replace(/"/g, '&quot;');
   }
 
+  // Matches the backend. Keep the two in step.
+  const COMMENT_MIN = 10;
+
+  function isAdminUsername(name) {
+    return String(name || '').trim().toLowerCase() === 'admin';
+  }
+
   function hiddenReason(row) {
     if (Number(row.IsDeleted) === 1) return 'Row is marked deleted';
     if (Number(row.IsOnlineProcess) === 1) return 'Marked as an online process';
@@ -59,6 +66,7 @@
   const input = document.getElementById('job-info-input');
   const submitBtn = document.getElementById('job-info-submit');
   const messageEl = document.getElementById('job-info-message');
+  const successEl = document.getElementById('job-info-success');
   const summaryEl = document.getElementById('job-info-summary');
   const legendEl = document.getElementById('job-info-legend');
   const resultsWrap = document.getElementById('job-info-results-wrap');
@@ -66,6 +74,17 @@
   const emptyEl = document.getElementById('job-info-empty');
   const userInfo = document.getElementById('user-info');
   const linkBack = document.getElementById('link-back-home');
+  const changeHead = document.getElementById('job-info-change-head');
+  const historyWrap = document.getElementById('job-info-history-wrap');
+  const historyList = document.getElementById('job-info-history');
+
+  const flipModal = document.getElementById('job-flip-modal');
+  const flipWhat = document.getElementById('job-flip-what');
+  const flipComment = document.getElementById('job-flip-comment');
+  const flipPin = document.getElementById('job-flip-pin');
+  const flipError = document.getElementById('job-flip-error');
+  const flipSave = document.getElementById('job-flip-save');
+  const flipCancel = document.getElementById('job-flip-cancel');
 
   const session = getSession();
   if (!session || !session.database) {
@@ -83,6 +102,18 @@
     userInfo.classList.remove('hidden');
   }
 
+  // Only an administrator sees the Change column. The browser check is cosmetic —
+  // the server asks for the administrator PIN on every change, and that is what
+  // actually protects the data.
+  const isAdmin = isAdminUsername(session.username);
+  if (isAdmin && changeHead) changeHead.classList.remove('hidden');
+
+  // The rows of the last search, keyed by ScheduleSequenceID, so the modal knows
+  // exactly which row it is about to change.
+  const rowsBySequenceId = new Map();
+  let pendingFlip = null;
+  let lastSearchTerm = '';
+
   function showMessage(text, isError) {
     if (!messageEl) return;
     messageEl.textContent = text || '';
@@ -90,12 +121,21 @@
     messageEl.classList.toggle('production-error', !!isError);
   }
 
+  function showSuccess(text) {
+    if (!successEl) return;
+    successEl.textContent = text || '';
+    successEl.classList.toggle('hidden', !text);
+  }
+
   function hideResults() {
     resultsWrap.classList.add('hidden');
     emptyEl.classList.add('hidden');
     summaryEl.classList.add('hidden');
     legendEl.classList.add('hidden');
+    historyWrap.classList.add('hidden');
+    historyList.innerHTML = '';
     tbody.innerHTML = '';
+    rowsBySequenceId.clear();
   }
 
   async function runSearch(jobNumber) {
@@ -111,7 +151,10 @@
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     if (!data.status) throw new Error(data.error || 'Search failed');
-    return Array.isArray(data.rows) ? data.rows : [];
+    return {
+      rows: Array.isArray(data.rows) ? data.rows : [],
+      changes: Array.isArray(data.changes) ? data.changes : [],
+    };
   }
 
   function renderSummary(rows) {
@@ -161,12 +204,27 @@
   }
 
   function renderRows(rows) {
+    rowsBySequenceId.clear();
+
     tbody.innerHTML = rows
       .map((row) => {
         const shows = Number(row.ShowsInApp) === 1;
         const online = Number(row.IsOnlineProcess) === 1;
         const reason = shows ? '' : hiddenReason(row);
         const machines = row.Machines || '';
+        const seqId = Number(row.ScheduleSequenceID);
+        const canFlip = isAdmin && Number.isInteger(seqId) && seqId > 0 && Number(row.IsDeleted) !== 1;
+
+        if (Number.isInteger(seqId) && seqId > 0) rowsBySequenceId.set(seqId, row);
+
+        let changeCell = '';
+        if (isAdmin) {
+          changeCell = canFlip
+            ? `<td><button type="button" class="btn-flip" data-seq="${seqId}" data-to="${online ? 0 : 1}">
+                 Make ${online ? 'offline' : 'online'}
+               </button></td>`
+            : '<td class="job-reason">—</td>';
+        }
 
         return `
           <tr class="${shows ? '' : 'job-row-hidden'}">
@@ -180,6 +238,7 @@
             <td><span class="job-badge ${shows ? 'yes' : 'no'}">${shows ? 'Yes' : 'No'}</span></td>
             <td class="job-reason">${escapeHtml(reason)}</td>
             <td class="job-machines" title="${escapeHtml(machines)}">${escapeHtml(machines || '— none allocated —')}</td>
+            ${changeCell}
           </tr>`;
       })
       .join('');
@@ -189,20 +248,40 @@
     emptyEl.classList.add('hidden');
   }
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const raw = input && input.value ? input.value.trim() : '';
-    if (raw.length < 3) {
-      showMessage('Enter at least 3 characters.', true);
+  function renderHistory(changes) {
+    if (!changes.length) {
+      historyWrap.classList.add('hidden');
+      historyList.innerHTML = '';
       return;
     }
 
+    historyList.innerHTML = changes
+      .map((c) => {
+        const from = Number(c.OldIsOnlineProcess) === 1 ? 'online' : 'offline';
+        const to = Number(c.NewIsOnlineProcess) === 1 ? 'online' : 'offline';
+        const who = c.ChangedByUserName || 'unknown user';
+        return `
+          <li>
+            <div><strong>${escapeHtml(c.ProcessName || `Process #${c.ProcessID || ''}`)}</strong>
+              ${c.JobCardFormNo ? `form ${escapeHtml(c.JobCardFormNo)}` : ''}
+              — changed from <strong>${from}</strong> to <strong>${to}</strong></div>
+            <div>${escapeHtml(c.ChangeComment || '')}</div>
+            <div class="job-history-meta">${escapeHtml(who)} · ${escapeHtml(c.ChangedOn || '')}</div>
+          </li>`;
+      })
+      .join('');
+
+    historyWrap.classList.remove('hidden');
+  }
+
+  async function doSearch(term) {
     submitBtn.disabled = true;
     showMessage('Searching…', false);
     hideResults();
 
     try {
-      const rows = await runSearch(raw);
+      const { rows, changes } = await runSearch(term);
+      lastSearchTerm = term;
       if (!rows.length) {
         emptyEl.classList.remove('hidden');
         showMessage('', false);
@@ -210,6 +289,7 @@
       }
       renderSummary(rows);
       renderRows(rows);
+      renderHistory(changes);
       showMessage('', false);
     } catch (err) {
       console.error(err);
@@ -218,5 +298,122 @@
     } finally {
       submitBtn.disabled = false;
     }
+  }
+
+  function showFlipError(text) {
+    if (!flipError) return;
+    flipError.textContent = text || '';
+    flipError.classList.toggle('hidden', !text);
+  }
+
+  function closeFlipModal() {
+    pendingFlip = null;
+    flipModal.classList.add('hidden');
+    flipComment.value = '';
+    flipPin.value = '';
+    showFlipError('');
+    flipSave.disabled = false;
+  }
+
+  function openFlipModal(seqId, newValue) {
+    const row = rowsBySequenceId.get(seqId);
+    if (!row) return;
+
+    pendingFlip = { seqId: seqId, newValue: newValue };
+    flipWhat.innerHTML = `
+      <div><strong>Component</strong> ${escapeHtml(row.JobCardContentNo || '')}</div>
+      <div><strong>Form</strong> ${escapeHtml(row.JobCardFormNo || '—')}</div>
+      <div><strong>Process</strong> ${escapeHtml(row.ProcessName || `#${row.ProcessID}`)}</div>
+      <div><strong>Change</strong> online process
+        ${Number(row.IsOnlineProcess) === 1 ? 'Yes' : 'No'} →
+        <strong>${newValue === 1 ? 'Yes' : 'No'}</strong></div>`;
+
+    showFlipError('');
+    flipComment.value = '';
+    flipPin.value = '';
+    flipSave.disabled = false;
+    flipModal.classList.remove('hidden');
+    flipComment.focus();
+  }
+
+  async function submitFlip() {
+    if (!pendingFlip) return;
+
+    const comment = flipComment.value.trim();
+    if (comment.length < COMMENT_MIN) {
+      showFlipError(`Please write why this is being changed — at least ${COMMENT_MIN} characters.`);
+      flipComment.focus();
+      return;
+    }
+
+    const pin = flipPin.value.trim();
+    if (!pin) {
+      showFlipError('Enter the administrator PIN.');
+      flipPin.focus();
+      return;
+    }
+
+    showFlipError('');
+    flipSave.disabled = true;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/jobs/online-flag`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          database: String(session.database).toUpperCase(),
+          scheduleSequenceId: pendingFlip.seqId,
+          newValue: pendingFlip.newValue,
+          comment: comment,
+          pin: pin,
+          username: session.username || '',
+          userId: session.userId != null ? session.userId : null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.status) {
+        throw new Error(data.error || `Change failed (${res.status})`);
+      }
+
+      const to = Number(data.newValue) === 1 ? 'online' : 'offline';
+      closeFlipModal();
+      showSuccess(`Saved. ${data.processName || 'The process'}`
+        + `${data.jobCardFormNo ? ` (form ${data.jobCardFormNo})` : ''} is now marked ${to}.`);
+      await doSearch(lastSearchTerm);
+    } catch (err) {
+      console.error(err);
+      showFlipError(err.message || 'Change failed');
+      flipSave.disabled = false;
+    }
+  }
+
+  tbody.addEventListener('click', (e) => {
+    const btn = e.target.closest ? e.target.closest('.btn-flip') : null;
+    if (!btn) return;
+    const seqId = Number(btn.getAttribute('data-seq'));
+    const newValue = Number(btn.getAttribute('data-to'));
+    if (!Number.isInteger(seqId) || (newValue !== 0 && newValue !== 1)) return;
+    openFlipModal(seqId, newValue);
+  });
+
+  flipSave.addEventListener('click', submitFlip);
+  flipCancel.addEventListener('click', closeFlipModal);
+  flipModal.addEventListener('click', (e) => {
+    if (e.target === flipModal) closeFlipModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !flipModal.classList.contains('hidden')) closeFlipModal();
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const raw = input && input.value ? input.value.trim() : '';
+    if (raw.length < 3) {
+      showMessage('Enter at least 3 characters.', true);
+      return;
+    }
+    showSuccess('');
+    await doSearch(raw);
   });
 })();

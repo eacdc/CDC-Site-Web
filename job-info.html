@@ -53,6 +53,75 @@
       margin: 0 0 0.75rem;
       line-height: 1.6;
     }
+
+    .btn-flip {
+      padding: 0.3rem 0.6rem;
+      border-radius: 0.4rem;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(148, 163, 184, 0.1);
+      color: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-flip:hover { background: rgba(148, 163, 184, 0.2); }
+    .btn-flip:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .job-change-summary {
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 0.5rem;
+      padding: 0.6rem 0.8rem;
+      margin-bottom: 0.9rem;
+      font-size: 0.85rem;
+      line-height: 1.7;
+    }
+    .job-warning {
+      border-left: 3px solid #f59e0b;
+      background: rgba(245, 158, 11, 0.08);
+      padding: 0.6rem 0.8rem;
+      border-radius: 0.4rem;
+      font-size: 0.84rem;
+      line-height: 1.6;
+      margin-bottom: 0.9rem;
+    }
+    .job-history-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      margin: 1.5rem 0 0.5rem;
+    }
+    .job-history-list { list-style: none; padding: 0; margin: 0; }
+    .job-history-list li {
+      border-left: 3px solid rgba(148, 163, 184, 0.35);
+      padding: 0.45rem 0 0.45rem 0.75rem;
+      margin-bottom: 0.5rem;
+      font-size: 0.84rem;
+      line-height: 1.6;
+    }
+    .job-history-meta { opacity: 0.7; font-size: 0.78rem; }
+    .job-flip-modal-content { max-width: 34rem; }
+    .job-flip-what {
+      background: rgba(148, 163, 184, 0.1);
+      border-radius: 0.45rem;
+      padding: 0.6rem 0.8rem;
+      font-size: 0.86rem;
+      line-height: 1.7;
+      margin-bottom: 0.8rem;
+    }
+    .job-flip-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.6rem;
+      margin-top: 1rem;
+    }
+    #job-flip-comment {
+      width: 100%;
+      min-height: 5rem;
+      resize: vertical;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
   </style>
 </head>
 <body>
@@ -100,6 +169,7 @@
       </div>
 
       <p id="job-info-message" class="production-error hidden" role="alert"></p>
+      <p id="job-info-success" class="job-change-summary hidden" role="status"></p>
 
       <div id="job-info-summary" class="job-summary hidden"></div>
 
@@ -125,6 +195,7 @@
                 <th>Shows in app</th>
                 <th>Reason</th>
                 <th>Machines that can run it</th>
+                <th id="job-info-change-head" class="hidden">Change</th>
               </tr>
             </thead>
             <tbody id="job-info-body"></tbody>
@@ -132,11 +203,54 @@
         </div>
       </div>
 
+      <div id="job-info-history-wrap" class="hidden">
+        <h2 class="job-history-title">Online / offline changes made on this job</h2>
+        <ul id="job-info-history" class="job-history-list"></ul>
+      </div>
+
       <div id="job-info-empty" class="production-empty hidden">
         No job card found for that number. Check the number and try again.
       </div>
     </main>
   </div>
+
+  <!-- Administrator-only: turn a process online or offline -->
+  <div id="job-flip-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="job-flip-title">
+    <div class="modal-content job-flip-modal-content">
+      <div class="modal-header">
+        <h3 id="job-flip-title">Change online / offline</h3>
+      </div>
+      <div class="modal-body">
+        <div id="job-flip-what" class="job-flip-what"></div>
+
+        <p class="job-warning">
+          This is a planning setting, not just a display setting. An <strong>online</strong>
+          process is one the ERP expects to be run together with another process, and the
+          app never offers it on a machine. Only change it when planning has confirmed it is
+          wrong.
+        </p>
+
+        <div class="form-row">
+          <label for="job-flip-comment">Why is this being changed? (required)</label>
+          <textarea id="job-flip-comment" maxlength="1000" autocomplete="off"
+            placeholder="e.g. Form _7 was flagged online by mistake — forms _1 to _6 of the same process are offline. Confirmed with planning."></textarea>
+        </div>
+
+        <div class="form-row">
+          <label for="job-flip-pin">Administrator PIN</label>
+          <input type="password" id="job-flip-pin" autocomplete="off" maxlength="32" />
+        </div>
+
+        <p id="job-flip-error" class="error hidden" aria-live="polite"></p>
+
+        <div class="job-flip-actions">
+          <button type="button" id="job-flip-cancel" class="btn-secondary">Cancel</button>
+          <button type="button" id="job-flip-save" class="btn-primary">Save change</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="job-info.js"></script>
 </body>
 </html>
